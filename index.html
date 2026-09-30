@@ -803,11 +803,11 @@
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
     const todayStr = now.toISOString().split('T')[0];
 
-    const upcomingBookings = bookings.filter(b => (b.date || '') >= todayStr);
+   const upcomingBookings = bookings.filter(b => (b.date || '') >= todayStr);
     const pastBookings = bookings.filter(b => (b.date || '') < todayStr);
 
+    // Sort descending (newest past dates appear at the top)
     pastBookings.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    pastBookings.reverse(); 
 
     container.innerHTML = '';
 
