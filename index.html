@@ -803,10 +803,10 @@
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
     const todayStr = now.toISOString().split('T')[0];
 
-   const upcomingBookings = bookings.filter(b => (b.date || '') >= todayStr);
+    const upcomingBookings = bookings.filter(b => (b.date || '') >= todayStr);
     const pastBookings = bookings.filter(b => (b.date || '') < todayStr);
 
-    // Sort descending (newest past dates appear at the top)
+    // Sort past bookings descending
     pastBookings.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
     container.innerHTML = '';
@@ -861,7 +861,22 @@
       pastHeader.style.color = 'var(--text-muted)';
       container.appendChild(pastHeader);
 
+      let lastPastDate = null;
       pastBookings.forEach(b => {
+        // Group Past Bookings by Date to show headers
+        if (b.date !== lastPastDate) {
+          const dayLabel = getDayOfWeek(b.date);
+          const dateHeader = document.createElement('h3');
+          dateHeader.style.marginTop = lastPastDate ? '24px' : '12px';
+          dateHeader.style.marginBottom = '12px';
+          dateHeader.style.fontSize = '1.05rem';
+          dateHeader.style.color = 'var(--text-muted)';
+          dateHeader.style.borderBottom = '1px solid var(--border)';
+          dateHeader.style.paddingBottom = '8px';
+          dateHeader.innerHTML = `📅 ${dayLabel}, ${b.date}`;
+          container.appendChild(dateHeader);
+          lastPastDate = b.date;
+        }
         container.appendChild(createCardElement(b, true));
       });
     }
@@ -869,7 +884,6 @@
     // Helper to generate the card DOM element
     function createCardElement(b, isPast) {
       const isEditing = editingBookingId === b.id;
-      const dayName = getDayOfWeek(b.date);
       const durationText = b.duration || '1 hr';
       const fullTimeSlot = formatFullTimeSlot(b.time, durationText);
       
@@ -962,7 +976,6 @@
       return card;
     }
   }
-
   function startBookingEdit(bookingId) {
     editingBookingId = bookingId;
     renderBookedTab();
