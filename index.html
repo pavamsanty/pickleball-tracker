@@ -725,7 +725,8 @@
         time: time,
         duration: duration,
         bookedBy: bookedBy,
-        rsvps: ['Santosh', 'Snehal'], // <--- ADD THIS LINE
+        rsvps: ['Santosh', 'Snehal'],
+        rsvpsNo: [''],
         createdAt: new Date().toISOString()
       });
 
@@ -751,8 +752,9 @@
     renderBookedTab();
   };
 
-  window.handleAddRSVP = async function(bookingId) {
-    const input = document.getElementById(`rsvpName_${bookingId}`);
+  window.handleAddRSVP = async function(bookingId, type = 'yes') {
+    const inputId = type === 'yes' ? `rsvpYesName_${bookingId}` : `rsvpNoName_${bookingId}`;
+    const input = document.getElementById(inputId);
     if (!input) return;
     
     const name = input.value.trim();
@@ -761,39 +763,67 @@
     const booking = window.allBookedCourts.find(b => b.id === bookingId);
     if (!booking) return;
 
-    // If undefined, start with default. Filter out empty string placeholders.
-    const rawRSVPs = booking.rsvps !== undefined ? booking.rsvps : ['Santosh', 'Snehal'];
-    const currentRSVPs = rawRSVPs.filter(n => n !== '');
-    
-    if (currentRSVPs.map(n => n.toLowerCase()).includes(name.toLowerCase())) {
-      alert(`${name} is already on the RSVP list!`);
-      return;
+    const rawYes = booking.rsvps !== undefined ? booking.rsvps : ['Santosh', 'Snehal'];
+    const rawNo = booking.rsvpsNo !== undefined ? booking.rsvpsNo : [];
+
+    let currentYes = rawYes.filter(n => n !== '');
+    let currentNo = rawNo.filter(n => n !== '');
+    const lowerName = name.toLowerCase();
+
+    if (type === 'yes') {
+      if (currentYes.some(n => n.toLowerCase() === lowerName)) {
+        alert(`${name} is already on the Yes list!`);
+        return;
+      }
+      currentYes.push(name);
+      // Automatically remove from "No" if they changed their mind
+      currentNo = currentNo.filter(n => n.toLowerCase() !== lowerName);
+    } else {
+      if (currentNo.some(n => n.toLowerCase() === lowerName)) {
+        alert(`${name} is already on the No list!`);
+        return;
+      }
+      currentNo.push(name);
+      // Automatically remove from "Yes" if they changed their mind
+      currentYes = currentYes.filter(n => n.toLowerCase() !== lowerName);
     }
 
-    currentRSVPs.push(name);
-    
     try {
-      await window.dbUpdateBookedCourt(bookingId, { rsvps: currentRSVPs });
+      await window.dbUpdateBookedCourt(bookingId, {
+        rsvps: currentYes.length === 0 ? [''] : currentYes,
+        rsvpsNo: currentNo.length === 0 ? [''] : currentNo
+      });
     } catch (err) {
       alert('Error saving RSVP: ' + err.message);
     }
   };
 
-  window.handleRemoveRSVP = async function(bookingId, nameToRemove) {
+  window.handleRemoveRSVP = async function(bookingId, nameToRemove, type = 'yes') {
     const booking = window.allBookedCourts.find(b => b.id === bookingId);
     if (!booking) return;
 
-    const rawRSVPs = booking.rsvps !== undefined ? booking.rsvps : ['Santosh', 'Snehal'];
-    const updatedRSVPs = rawRSVPs.filter(name => name !== nameToRemove && name !== '');
-
-    try {
-      // If array is empty, save a dummy empty string so Firebase doesn't delete the property
-      await window.dbUpdateBookedCourt(bookingId, { rsvps: updatedRSVPs.length === 0 ? [''] : updatedRSVPs });
-    } catch (err) {
-      alert('Error removing RSVP: ' + err.message);
+    if (type === 'yes') {
+      const rawYes = booking.rsvps !== undefined ? booking.rsvps : ['Santosh', 'Snehal'];
+      const updatedYes = rawYes.filter(name => name !== nameToRemove && name !== '');
+      try {
+        await window.dbUpdateBookedCourt(bookingId, {
+          rsvps: updatedYes.length === 0 ? [''] : updatedYes
+        });
+      } catch (err) {
+        alert('Error removing RSVP: ' + err.message);
+      }
+    } else {
+      const rawNo = booking.rsvpsNo !== undefined ? booking.rsvpsNo : [];
+      const updatedNo = rawNo.filter(name => name !== nameToRemove && name !== '');
+      try {
+        await window.dbUpdateBookedCourt(bookingId, {
+          rsvpsNo: updatedNo.length === 0 ? [''] : updatedNo
+        });
+      } catch (err) {
+        alert('Error removing RSVP: ' + err.message);
+      }
     }
   };
-
  function renderBookedTab() {
     const container = document.getElementById('bookedCourtsList');
     const bookings = window.allBookedCourts || [];
@@ -928,19 +958,32 @@
           </div>
         `;
       } else {
-        // Set Default RSVPs if missing (but leave past bookings empty)
-        let rawRsvps = b.rsvps !== undefined ? b.rsvps : (isPast ? [] : ['Santosh', 'Snehal']);
-        const rsvps = rawRsvps.filter(n => n !== ''); // Clear out dummy strings
-        const rsvpCount = rsvps.length;
+        // Set Default RSVPs if missing (leave past bookings empty)
+        let rawYes = b.rsvps !== undefined ? b.rsvps : (isPast ? [] : ['Santosh', 'Snehal']);
+        let rawNo = b.rsvpsNo !== undefined ? b.rsvpsNo : [];
+
+        const yesList = rawYes.filter(n => n !== '');
+        const noList = rawNo.filter(n => n !== '');
+
+        const yesCount = yesList.length;
+        const noCount = noList.length;
         const isExpanded = window.expandedRSVPs && window.expandedRSVPs.has(b.id);
         
-        const rsvpListHtml = rsvps.length > 0 
-          ? rsvps.map(name => `
-              <span style="white-space: nowrap; color: var(--text-muted);">
-                ${name} <button onclick="handleRemoveRSVP('${b.id}', '${name.replace(/'/g, "\\'")}')" style="background:transparent; border:none; color:#dc2626; cursor:pointer; padding:0 2px; font-size:0.8rem; vertical-align:middle;" title="Remove ${name}">➖</button>
+        const yesListHtml = yesList.length > 0 
+          ? yesList.map(name => `
+              <span style="white-space: nowrap; color: var(--paid-text); font-weight: 500;">
+                ${name} <button onclick="handleRemoveRSVP('${b.id}', '${name.replace(/'/g, "\\'")}', 'yes')" style="background:transparent; border:none; color:#dc2626; cursor:pointer; padding:0 2px; font-size:0.8rem; vertical-align:middle;" title="Remove ${name}">➖</button>
               </span>
             `).join(', ')
-          : '<span style="color: var(--text-muted);">No RSVPs yet</span>';
+          : '<span style="color: var(--text-muted);">None</span>';
+
+        const noListHtml = noList.length > 0 
+          ? noList.map(name => `
+              <span style="white-space: nowrap; color: #b91c1c; font-weight: 500;">
+                ${name} <button onclick="handleRemoveRSVP('${b.id}', '${name.replace(/'/g, "\\'")}', 'no')" style="background:transparent; border:none; color:#dc2626; cursor:pointer; padding:0 2px; font-size:0.8rem; vertical-align:middle;" title="Remove ${name}">➖</button>
+              </span>
+            `).join(', ')
+          : '<span style="color: var(--text-muted);">None</span>';
 
         card.style.alignItems = 'flex-start'; 
         
@@ -950,19 +993,31 @@
             <div class="item-meta" style="margin-top: 4px;">Booked in name of: <strong>${b.bookedBy}</strong></div>
             
             <div style="margin-top: 10px;">
-              <button class="btn-secondary btn-sm" onclick="toggleRSVP('${b.id}')" style="background: #f1f5f9; border-radius: 12px; padding: 4px 10px; border: 1px solid var(--border);">
-                👥 RSVPs <span style="background: var(--primary); color: white; border-radius: 10px; padding: 1px 6px; font-size: 0.75rem; margin-left: 4px; font-weight: bold;">${rsvpCount}</span>
+              <button class="btn-secondary btn-sm" onclick="toggleRSVP('${b.id}')" style="background: #f1f5f9; border-radius: 12px; padding: 4px 10px; border: 1px solid var(--border); display: inline-flex; align-items: center; gap: 6px;">
+                <span>👥 RSVPs</span>
+                <span style="background: var(--primary); color: white; border-radius: 10px; padding: 1px 7px; font-size: 0.75rem; font-weight: bold;">Yes: ${yesCount}</span>
+                <span style="background: #dc2626; color: white; border-radius: 10px; padding: 1px 7px; font-size: 0.75rem; font-weight: bold;">No: ${noCount}</span>
               </button>
             </div>
 
             ${isExpanded ? `
               <div style="margin-top: 10px; padding: 12px; background: ${isPast ? '#e2e8f0' : '#f8fafc'}; border-radius: 8px; border: 1px solid var(--border);">
-                <div style="font-size: 0.85rem; margin-bottom: 12px;">
-                  <strong>Attending:</strong> ${rsvpListHtml}
+                <div style="font-size: 0.85rem; margin-bottom: 6px;">
+                  <strong>✅ Yes (${yesCount}):</strong> ${yesListHtml}
                 </div>
-                <div style="display: flex; gap: 8px;">
-                  <input type="text" id="rsvpName_${b.id}" placeholder="Add name..." style="padding: 6px 10px; font-size: 0.85rem; flex: 1; border-radius: 6px; border: 1px solid var(--border); background: #fff;">
-                  <button class="btn-primary btn-sm" onclick="handleAddRSVP('${b.id}')" style="padding: 6px 12px; border-radius: 6px; width: auto;">➕ Add</button>
+                <div style="font-size: 0.85rem; margin-bottom: 12px;">
+                  <strong>❌ No (${noCount}):</strong> ${noListHtml}
+                </div>
+                
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                  <div style="display: flex; gap: 6px;">
+                    <input type="text" id="rsvpYesName_${b.id}" placeholder="Add Yes name..." style="padding: 6px 10px; font-size: 0.85rem; flex: 1; border-radius: 6px; border: 1px solid var(--border); background: #fff;">
+                    <button class="btn-primary btn-sm" onclick="handleAddRSVP('${b.id}', 'yes')" style="padding: 6px 10px; border-radius: 6px; width: auto;">➕ Yes</button>
+                  </div>
+                  <div style="display: flex; gap: 6px;">
+                    <input type="text" id="rsvpNoName_${b.id}" placeholder="Add No name..." style="padding: 6px 10px; font-size: 0.85rem; flex: 1; border-radius: 6px; border: 1px solid var(--border); background: #fff;">
+                    <button class="btn-danger btn-sm" onclick="handleAddRSVP('${b.id}', 'no')" style="padding: 6px 10px; border-radius: 6px; width: auto;">➕ No</button>
+                  </div>
                 </div>
               </div>
             ` : ''}
