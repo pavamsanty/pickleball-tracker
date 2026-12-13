@@ -1023,19 +1023,49 @@
         const noCount = noList.length;
         const isExpanded = window.expandedRSVPs && window.expandedRSVPs.has(b.id);
 
-        // Build player dropdown options from registered Players tab (with fallback)
+       // 1. Start with registered players from the Players tab (preserves intentional duplicates in DB)
         const registeredNames = (window.allMembers && window.allMembers.length > 0)
           ? window.allMembers.map(m => (m.name || '').trim()).filter(Boolean)
           : ['Santosh', 'Snehal', 'Kedar', 'Rijwan', 'Shashi', 'Nitin'];
 
-        // Merge registered players with anyone already in Yes/No lists, sorted alphabetically
-        const allCandidateNames = Array.from(new Set([...registeredNames, ...yesList, ...noList]))
-          .sort((a, bName) => a.localeCompare(bName));
+        // Track lowercase registered names so we don't add case-variant duplicates (e.g., "shashi" vs "Shashi")
+        const registeredLowerSet = new Set(registeredNames.map(n => n.toLowerCase()));
 
-        const playerOptionsHtml = allCandidateNames.map(playerName => {
-          const isYes = yesList.some(n => n.toLowerCase() === playerName.toLowerCase());
-          const isNo = noList.some(n => n.toLowerCase() === playerName.toLowerCase());
-          const statusTag = isYes ? ' (✅ Yes)' : (isNo ? ' (❌ No)' : '');
+        // 2. Only add custom guest names from Yes/No lists that aren't already in the Players tab
+        const extraGuestMap = new Map();
+        [...yesList, ...noList].forEach(rsvpName => {
+          const clean = rsvpName.trim();
+          const lower = clean.toLowerCase();
+          if (clean && !registeredLowerSet.has(lower) && !extraGuestMap.has(lower)) {
+            extraGuestMap.set(lower, clean);
+          }
+        });
+
+        // 3. Combine registered players + unique external guests and sort alphabetically
+        const dropdownNames = [...registeredNames, ...Array.from(extraGuestMap.values())]
+          .sort((a, bName) => a.localeCompare(bName, undefined, { sensitivity: 'base' }));
+
+        // Track which Yes/No entries have already been matched to a dropdown slot
+        // (so if 2 registered players share the exact same name, only the first one claims a single RSVP)
+        const unclaimedYes = [...yesList];
+        const unclaimedNo = [...noList];
+
+        const playerOptionsHtml = dropdownNames.map(playerName => {
+          const lowerPlayer = playerName.toLowerCase();
+          let statusTag = '';
+
+          const yesIdx = unclaimedYes.findIndex(n => n.trim().toLowerCase() === lowerPlayer);
+          if (yesIdx !== -1) {
+            statusTag = ' (✅ Yes)';
+            unclaimedYes.splice(yesIdx, 1);
+          } else {
+            const noIdx = unclaimedNo.findIndex(n => n.trim().toLowerCase() === lowerPlayer);
+            if (noIdx !== -1) {
+              statusTag = ' (❌ No)';
+              unclaimedNo.splice(noIdx, 1);
+            }
+          }
+
           const safeVal = playerName.replace(/"/g, '&quot;');
           return `<option value="${safeVal}">${playerName}${statusTag}</option>`;
         }).join('');
