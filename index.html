@@ -190,6 +190,40 @@
       font-size: 0.9rem;
     }
     .member-table th { background: #f1f5f9; color: var(--text-muted); }
+    .rsvp-controls {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .rsvp-select {
+      flex: 1;
+      min-width: 170px;
+      padding: 8px 10px;
+      font-size: 16px; /* Prevents iOS auto-zoom */
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #fff;
+    }
+    .rsvp-btn-group {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    @media (max-width: 480px) {
+      .rsvp-controls {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .rsvp-btn-group {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+      }
+      .rsvp-btn-group button {
+        padding: 10px;
+        font-size: 0.9rem;
+      }
+    }
   </style>
 
   <!-- Firebase Realtime Database SDK via CDN -->
@@ -752,13 +786,36 @@
     renderBookedTab();
   };
 
+  window.onRSVPSelectChange = function(bookingId, selectEl) {
+    const customInput = document.getElementById(`rsvpCustomName_${bookingId}`);
+    if (!customInput) return;
+    if (selectEl.value === '__OTHER__') {
+      customInput.style.display = 'block';
+      customInput.focus();
+    } else {
+      customInput.style.display = 'none';
+      customInput.value = '';
+    }
+  };
+
   window.handleAddRSVP = async function(bookingId, type = 'yes') {
-    const inputId = type === 'yes' ? `rsvpYesName_${bookingId}` : `rsvpNoName_${bookingId}`;
-    const input = document.getElementById(inputId);
-    if (!input) return;
-    
-    const name = input.value.trim();
-    if (!name) return;
+    const selectEl = document.getElementById(`rsvpSelect_${bookingId}`);
+    if (!selectEl) return;
+
+    let name = selectEl.value;
+    if (!name) {
+      alert('Please select a player from the dropdown first.');
+      return;
+    }
+
+    if (name === '__OTHER__') {
+      const customInput = document.getElementById(`rsvpCustomName_${bookingId}`);
+      name = customInput ? customInput.value.trim() : '';
+      if (!name) {
+        alert('Please enter the guest name.');
+        return;
+      }
+    }
 
     const booking = window.allBookedCourts.find(b => b.id === bookingId);
     if (!booking) return;
@@ -772,19 +829,17 @@
 
     if (type === 'yes') {
       if (currentYes.some(n => n.toLowerCase() === lowerName)) {
-        alert(`${name} is already on the Yes list!`);
+        alert(`${name} is already marked Yes!`);
         return;
       }
       currentYes.push(name);
-      // Automatically remove from "No" if they changed their mind
       currentNo = currentNo.filter(n => n.toLowerCase() !== lowerName);
     } else {
       if (currentNo.some(n => n.toLowerCase() === lowerName)) {
-        alert(`${name} is already on the No list!`);
+        alert(`${name} is already marked No!`);
         return;
       }
       currentNo.push(name);
-      // Automatically remove from "Yes" if they changed their mind
       currentYes = currentYes.filter(n => n.toLowerCase() !== lowerName);
     }
 
@@ -958,7 +1013,6 @@
           </div>
         `;
       } else {
-        // Set Default RSVPs if missing (leave past bookings empty)
         let rawYes = b.rsvps !== undefined ? b.rsvps : (isPast ? [] : ['Santosh', 'Snehal']);
         let rawNo = b.rsvpsNo !== undefined ? b.rsvpsNo : [];
 
@@ -968,11 +1022,28 @@
         const yesCount = yesList.length;
         const noCount = noList.length;
         const isExpanded = window.expandedRSVPs && window.expandedRSVPs.has(b.id);
-        
+
+        // Build player dropdown options from registered Players tab (with fallback)
+        const registeredNames = (window.allMembers && window.allMembers.length > 0)
+          ? window.allMembers.map(m => (m.name || '').trim()).filter(Boolean)
+          : ['Santosh', 'Snehal', 'Kedar', 'Rijwan', 'Shashi', 'Nitin'];
+
+        // Merge registered players with anyone already in Yes/No lists, sorted alphabetically
+        const allCandidateNames = Array.from(new Set([...registeredNames, ...yesList, ...noList]))
+          .sort((a, bName) => a.localeCompare(bName));
+
+        const playerOptionsHtml = allCandidateNames.map(playerName => {
+          const isYes = yesList.some(n => n.toLowerCase() === playerName.toLowerCase());
+          const isNo = noList.some(n => n.toLowerCase() === playerName.toLowerCase());
+          const statusTag = isYes ? ' (✅ Yes)' : (isNo ? ' (❌ No)' : '');
+          const safeVal = playerName.replace(/"/g, '&quot;');
+          return `<option value="${safeVal}">${playerName}${statusTag}</option>`;
+        }).join('');
+
         const yesListHtml = yesList.length > 0 
           ? yesList.map(name => `
               <span style="white-space: nowrap; color: var(--paid-text); font-weight: 500;">
-                ${name} <button onclick="handleRemoveRSVP('${b.id}', '${name.replace(/'/g, "\\'")}', 'yes')" style="background:transparent; border:none; color:#dc2626; cursor:pointer; padding:0 2px; font-size:0.8rem; vertical-align:middle;" title="Remove ${name}">➖</button>
+                ${name} <button onclick="handleRemoveRSVP('${b.id}', '${name.replace(/'/g, "\\'")}', 'yes')" style="background:transparent; border:none; color:#dc2626; cursor:pointer; padding:0 4px; font-size:0.85rem; vertical-align:middle;" title="Remove ${name}">➖</button>
               </span>
             `).join(', ')
           : '<span style="color: var(--text-muted);">None</span>';
@@ -980,7 +1051,7 @@
         const noListHtml = noList.length > 0 
           ? noList.map(name => `
               <span style="white-space: nowrap; color: #b91c1c; font-weight: 500;">
-                ${name} <button onclick="handleRemoveRSVP('${b.id}', '${name.replace(/'/g, "\\'")}', 'no')" style="background:transparent; border:none; color:#dc2626; cursor:pointer; padding:0 2px; font-size:0.8rem; vertical-align:middle;" title="Remove ${name}">➖</button>
+                ${name} <button onclick="handleRemoveRSVP('${b.id}', '${name.replace(/'/g, "\\'")}', 'no')" style="background:transparent; border:none; color:#dc2626; cursor:pointer; padding:0 4px; font-size:0.85rem; vertical-align:middle;" title="Remove ${name}">➖</button>
               </span>
             `).join(', ')
           : '<span style="color: var(--text-muted);">None</span>';
@@ -988,12 +1059,12 @@
         card.style.alignItems = 'flex-start'; 
         
         card.innerHTML = `
-          <div style="flex: 1;">
+          <div style="flex: 1; min-width: 0;">
             <div><strong>⏰ ${fullTimeSlot}</strong> <span class="badge badge-duration">⏳ ${durationText}</span></div>
             <div class="item-meta" style="margin-top: 4px;">Booked in name of: <strong>${b.bookedBy}</strong></div>
             
             <div style="margin-top: 10px;">
-              <button class="btn-secondary btn-sm" onclick="toggleRSVP('${b.id}')" style="background: #f1f5f9; border-radius: 12px; padding: 4px 10px; border: 1px solid var(--border); display: inline-flex; align-items: center; gap: 6px;">
+              <button class="btn-secondary btn-sm" onclick="toggleRSVP('${b.id}')" style="background: #f1f5f9; border-radius: 12px; padding: 5px 10px; border: 1px solid var(--border); display: inline-flex; align-items: center; gap: 6px;">
                 <span>👥 RSVPs</span>
                 <span style="background: var(--primary); color: white; border-radius: 10px; padding: 1px 7px; font-size: 0.75rem; font-weight: bold;">Yes: ${yesCount}</span>
                 <span style="background: #dc2626; color: white; border-radius: 10px; padding: 1px 7px; font-size: 0.75rem; font-weight: bold;">No: ${noCount}</span>
@@ -1009,14 +1080,16 @@
                   <strong>❌ No (${noCount}):</strong> ${noListHtml}
                 </div>
                 
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
-                  <div style="display: flex; gap: 6px;">
-                    <input type="text" id="rsvpYesName_${b.id}" placeholder="Add Yes name..." style="padding: 6px 10px; font-size: 0.85rem; flex: 1; border-radius: 6px; border: 1px solid var(--border); background: #fff;">
-                    <button class="btn-primary btn-sm" onclick="handleAddRSVP('${b.id}', 'yes')" style="padding: 6px 10px; border-radius: 6px; width: auto;">➕ Yes</button>
-                  </div>
-                  <div style="display: flex; gap: 6px;">
-                    <input type="text" id="rsvpNoName_${b.id}" placeholder="Add No name..." style="padding: 6px 10px; font-size: 0.85rem; flex: 1; border-radius: 6px; border: 1px solid var(--border); background: #fff;">
-                    <button class="btn-danger btn-sm" onclick="handleAddRSVP('${b.id}', 'no')" style="padding: 6px 10px; border-radius: 6px; width: auto;">➕ No</button>
+                <div class="rsvp-controls">
+                  <select id="rsvpSelect_${b.id}" class="rsvp-select" onchange="onRSVPSelectChange('${b.id}', this)">
+                    <option value="">-- Select Player --</option>
+                    ${playerOptionsHtml}
+                    <option value="__OTHER__">+ Guest / Other...</option>
+                  </select>
+                  <input type="text" id="rsvpCustomName_${b.id}" placeholder="Enter guest name..." style="display: none; font-size: 16px; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); background: #fff;">
+                  <div class="rsvp-btn-group">
+                    <button class="btn-primary btn-sm" onclick="handleAddRSVP('${b.id}', 'yes')" style="padding: 8px 14px; border-radius: 6px; width: auto;">✅ Yes</button>
+                    <button class="btn-danger btn-sm" onclick="handleAddRSVP('${b.id}', 'no')" style="padding: 8px 14px; border-radius: 6px; width: auto;">❌ No</button>
                   </div>
                 </div>
               </div>
